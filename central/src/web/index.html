@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EV Central - Sistema de Monitorización</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <h1>⚡ EV CENTRAL - Sistema de Monitorización</h1>
+            <div class="header-stats">
+                <div class="stat-box">
+                    <span class="stat-label">CPs Activos</span>
+                    <span class="stat-value" id="stat-active">0</span>
+                </div>
+                <div class="stat-box">
+                    <span class="stat-label">Suministrando</span>
+                    <span class="stat-value" id="stat-supplying">0</span>
+                </div>
+                <div class="stat-box">
+                    <span class="stat-label">Averiados</span>
+                    <span class="stat-value" id="stat-failed">0</span>
+                </div>
+                <div class="stat-box">
+                    <span class="stat-label">Desconectados</span>
+                    <span class="stat-value" id="stat-disconnected">0</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Control Panel -->
+        <div class="control-panel">
+            <h2>Panel de Control</h2>
+            <div class="control-buttons">
+                <button onclick="stopAllCPs()" class="btn btn-stop">🛑 Detener Todos los CPs</button>
+                <button onclick="resumeAllCPs()" class="btn btn-resume">▶️ Reanudar Todos los CPs</button>
+                <button onclick="refreshData()" class="btn btn-refresh">🔄 Actualizar</button>
+            </div>
+        </div>
+
+        <!-- Charging Points Grid -->
+        <div class="cp-section">
+            <h2>Puntos de Recarga</h2>
+            <div id="charging-points-grid" class="cp-grid">
+                <!-- Los CPs se cargarán dinámicamente -->
+            </div>
+        </div>
+
+        <!-- Active Supplies -->
+        <div class="supplies-section">
+            <h2>Suministros Activos</h2>
+            <div id="active-supplies" class="supplies-list">
+                <!-- Los suministros se cargarán dinámicamente -->
+            </div>
+        </div>
+
+        <!-- Event Log -->
+        <div class="log-section">
+            <h2>Registro de Eventos</h2>
+            <div id="event-log" class="event-log">
+                <!-- Los eventos se cargarán dinámicamente -->
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

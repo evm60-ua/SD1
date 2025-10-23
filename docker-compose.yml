@@ -1,0 +1,211 @@
+version: '3.8'
+
+services:
+  # MongoDB para almacenar datos de CPs y conductores
+  mongodb:
+    image: mongo:7.0
+    container_name: evcharging_mongodb
+    restart: always
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin123
+      MONGO_INITDB_DATABASE: evcharging
+    volumes:
+      - mongodb_data:/data/db
+      - ./init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js:ro
+    networks:
+      - evcharging_network
+
+  # Zookeeper necesario para Kafka
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: evcharging_zookeeper
+    restart: always
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - evcharging_network
+
+  # Kafka Broker para streaming de eventos
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: evcharging_kafka
+    restart: always
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "9093:9093"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    networks:
+      - evcharging_network
+
+  # Central - Sistema de control y monitorización
+  central:
+    build:
+      context: ./central
+      dockerfile: Dockerfile
+    container_name: evcharging_central
+    restart: always
+    depends_on:
+      - mongodb
+      - kafka
+    ports:
+      - "8080:8080"  # Puerto para web interface
+      - "5000:5000"  # Puerto para comunicación con CPs
+    environment:
+      LISTEN_PORT: 5000
+      KAFKA_BROKER: kafka:9092
+      MONGODB_URI: mongodb://admin:admin123@mongodb:27017/evcharging?authSource=admin
+      WEB_PORT: 8080
+    volumes:
+      - ./central/logs:/app/logs
+    networks:
+      - evcharging_network
+
+  # Charging Point 1 (Engine + Monitor)
+  cp1:
+    build:
+      context: ./charging_point
+      dockerfile: Dockerfile
+    container_name: evcharging_cp1
+    restart: always
+    depends_on:
+      - central
+      - kafka
+    ports:
+      - "8081:8081"  # Puerto web para monitor local
+      - "5001:5001"  # Puerto engine
+    environment:
+      CP_ID: CP001
+      CP_LOCATION: "Calle Mayor, 1 - Madrid"
+      CP_PRICE: 0.35
+      KAFKA_BROKER: kafka:9092
+      CENTRAL_IP: central
+      CENTRAL_PORT: 5000
+      ENGINE_PORT: 5001
+      WEB_PORT: 8081
+    volumes:
+      - ./charging_point/logs:/app/logs
+    networks:
+      - evcharging_network
+
+  # Charging Point 2 (Engine + Monitor)
+  cp2:
+    build:
+      context: ./charging_point
+      dockerfile: Dockerfile
+    container_name: evcharging_cp2
+    restart: always
+    depends_on:
+      - central
+      - kafka
+    ports:
+      - "8082:8082"
+      - "5002:5002"
+    environment:
+      CP_ID: CP002
+      CP_LOCATION: "Avenida Libertad, 45 - Barcelona"
+      CP_PRICE: 0.32
+      KAFKA_BROKER: kafka:9092
+      CENTRAL_IP: central
+      CENTRAL_PORT: 5000
+      ENGINE_PORT: 5002
+      WEB_PORT: 8082
+    volumes:
+      - ./charging_point/logs:/app/logs
+    networks:
+      - evcharging_network
+
+  # Charging Point 3 (Engine + Monitor)
+  cp3:
+    build:
+      context: ./charging_point
+      dockerfile: Dockerfile
+    container_name: evcharging_cp3
+    restart: always
+    depends_on:
+      - central
+      - kafka
+    ports:
+      - "8083:8083"
+      - "5003:5003"
+    environment:
+      CP_ID: CP003
+      CP_LOCATION: "Plaza España, 12 - Valencia"
+      CP_PRICE: 0.30
+      KAFKA_BROKER: kafka:9092
+      CENTRAL_IP: central
+      CENTRAL_PORT: 5000
+      ENGINE_PORT: 5003
+      WEB_PORT: 8083
+    volumes:
+      - ./charging_point/logs:/app/logs
+    networks:
+      - evcharging_network
+
+  # Driver App 1
+  driver1:
+    build:
+      context: ./driver
+      dockerfile: Dockerfile
+    container_name: evcharging_driver1
+    restart: always
+    depends_on:
+      - central
+      - kafka
+    ports:
+      - "8091:8091"
+    environment:
+      DRIVER_ID: DRV001
+      KAFKA_BROKER: kafka:9092
+      WEB_PORT: 8091
+    volumes:
+      - ./driver/services_drv1.txt:/app/services.txt:ro
+      - ./driver/logs:/app/logs
+    networks:
+      - evcharging_network
+
+  # Driver App 2
+  driver2:
+    build:
+      context: ./driver
+      dockerfile: Dockerfile
+    container_name: evcharging_driver2
+    restart: always
+    depends_on:
+      - central
+      - kafka
+    ports:
+      - "8092:8092"
+    environment:
+      DRIVER_ID: DRV002
+      KAFKA_BROKER: kafka:9092
+      WEB_PORT: 8092
+    volumes:
+      - ./driver/services_drv2.txt:/app/services.txt:ro
+      - ./driver/logs:/app/logs
+    networks:
+      - evcharging_network
+
+networks:
+  evcharging_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.25.0.0/16
+
+volumes:
+  mongodb_data:
+    driver: local
