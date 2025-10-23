@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EV Driver - {{ driver_id }}</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <h1>🚗 EV Driver App</h1>
+            <div class="driver-info">
+                <h2 id="driver-id">{{ driver_id }}</h2>
+            </div>
+        </header>
+
+        <!-- Current Supply Status -->
+        <div class="supply-status-panel" id="supply-status-panel">
+            <h3>Estado Actual</h3>
+            <div id="no-supply" class="empty-state">
+                <div class="empty-icon">🔋</div>
+                <p>No hay suministro activo</p>
+            </div>
+            <div id="active-supply" style="display: none;">
+                <div class="supply-info">
+                    <div class="info-item">
+                        <span class="info-label">Punto de Recarga:</span>
+                        <span class="info-value" id="supply-cp">-</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Estado:</span>
+                        <span class="info-value" id="supply-status">-</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Consumo:</span>
+                        <span class="info-value" id="supply-consumption">0.000 kWh</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Coste:</span>
+                        <span class="info-value" id="supply-cost">0.00 €</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Pending Services -->
+        <div class="pending-services-panel">
+            <h3>Servicios Pendientes (<span id="pending-count">0</span>)</h3>
+            <div id="pending-services" class="services-list">
+                <!-- Se cargará dinámicamente -->
+            </div>
+        </div>
+
+        <!-- Available Charging Points -->
+        <div class="charging-points-panel">
+            <h3>Puntos de Recarga Disponibles</h3>
+            <div id="charging-points-grid" class="cp-grid">
+                <!-- Se cargará dinámicamente -->
+            </div>
+        </div>
+
+        <!-- History -->
+        <div class="history-panel">
+            <h3>Historial de Suministros</h3>
+            <div id="history-list" class="history-list">
+                <!-- Se cargará dinámicamente -->
+            </div>
+        </div>
+
+        <!-- Notifications -->
+        <div class="notifications" id="notifications">
+            <!-- Notificaciones se mostrarán aquí -->
+        </div>
+    </div>
+
+    <script>
+        const driverId = "{{ driver_id }}";
+    </script>
+    <script src="app.js"></script>
+</body>
+</html>

@@ -105,16 +105,27 @@ class ChargingPointEngine:
                 message = self.build_message(data)
                 self.central_socket.sendall(message)
                 
-                # Esperar ACK/NACK
-                response = self.central_socket.recv(1)
-                if response == ACK:
-                    return True
-                elif response == NACK:
-                    logger.warning("Recibido NACK de Central")
-                    return False
-                else:
-                    logger.warning(f"Respuesta inesperada: {response.hex()}")
-                    return False
+                # Esperar ACK/NACK con timeout (evitar bloqueo indefinido)
+                deadline = time.time() + 5.0
+                while time.time() < deadline:
+                    try:
+                        response = self.central_socket.recv(1)
+                    except socket.timeout:
+                        continue
+                    if not response:
+                        logger.warning("Conexión cerrada por Central")
+                        return False
+                    if response == ACK:
+                        return True
+                    elif response == NACK:
+                        logger.warning("Recibido NACK de Central")
+                        return False
+                    else:
+                        logger.warning(f"Respuesta inesperada: {response.hex()}")
+                        return False
+                
+                logger.warning("Timeout esperando ACK/NACK de Central")
+                return False
         except Exception as e:
             logger.error(f"Error enviando mensaje: {e}")
             return False
@@ -124,9 +135,12 @@ class ChargingPointEngine:
         try:
             buffer = b''
             
-            # Esperar STX
+            # Esperar STX (con manejo de timeout para no bloquear)
             while self.running:
-                byte = self.central_socket.recv(1)
+                try:
+                    byte = self.central_socket.recv(1)
+                except socket.timeout:
+                    continue
                 if not byte:
                     return None
                 if byte == STX:
@@ -135,7 +149,10 @@ class ChargingPointEngine:
             
             # Leer hasta ETX + LRC
             while self.running:
-                byte = self.central_socket.recv(1)
+                try:
+                    byte = self.central_socket.recv(1)
+                except socket.timeout:
+                    continue
                 if not byte:
                     return None
                 buffer += byte
@@ -147,10 +164,16 @@ class ChargingPointEngine:
                     calculated_lrc = self.calculate_lrc(data + ETX)
                     
                     if received_lrc == calculated_lrc:
-                        self.central_socket.sendall(ACK)
+                        try:
+                            self.central_socket.sendall(ACK)
+                        except:
+                            pass
                         return data.decode('utf-8', errors='ignore')
                     else:
-                        self.central_socket.sendall(NACK)
+                        try:
+                            self.central_socket.sendall(NACK)
+                        except:
+                            pass
                         return None
             
             return None
@@ -177,6 +200,8 @@ class ChargingPointEngine:
                 
                 self.central_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 self.central_socket.connect((self.central_ip, self.central_port))
+                # fijar timeout corto para recv/send no bloqueantes
+                self.central_socket.settimeout(2.0)
                 
                 logger.info("Conexión establecida con Central")
                 

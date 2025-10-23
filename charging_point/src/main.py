@@ -30,7 +30,8 @@ class ChargingPointApp:
     def __init__(self):
         """Inicializa el Charging Point completo"""
         # Variables de entorno
-        self.cp_id = os.getenv('CP_ID', 'CP001')
+        # Preferir CP_ID pasado por env; si no, usar HOSTNAME (útil al escalar) o un fallback fijo
+        self.cp_id = os.getenv('CP_ID') or os.getenv('HOSTNAME') or 'CP001'
         self.location = os.getenv('CP_LOCATION', 'Unknown Location')
         self.price_kwh = float(os.getenv('CP_PRICE', 0.30))
         self.kafka_broker = os.getenv('KAFKA_BROKER', 'kafka:9092')

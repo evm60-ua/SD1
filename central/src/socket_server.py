@@ -82,10 +82,15 @@ class SocketServer:
     def receive_message(self, conn):
         """Recibe un mensaje y envía ACK/NACK"""
         try:
+            # asegurar timeout para no bloquear recv() indefinidamente
+            conn.settimeout(1.0)
             # Leer hasta encontrar STX
             buffer = b''
             while self.running:
-                byte = conn.recv(1)
+                try:
+                    byte = conn.recv(1)
+                except socket.timeout:
+                    continue
                 if not byte:
                     return None
                 if byte == STX:
@@ -94,7 +99,10 @@ class SocketServer:
             
             # Leer hasta ETX + LRC
             while self.running:
-                byte = conn.recv(1)
+                try:
+                    byte = conn.recv(1)
+                except socket.timeout:
+                    continue
                 if not byte:
                     return None
                 buffer += byte
@@ -104,10 +112,16 @@ class SocketServer:
                     # Validar mensaje
                     valid, data = self.validate_message(buffer)
                     if valid:
-                        conn.sendall(ACK)
+                        try:
+                            conn.sendall(ACK)
+                        except:
+                            pass
                         return data
                     else:
-                        conn.sendall(NACK)
+                        try:
+                            conn.sendall(NACK)
+                        except:
+                            pass
                         return None
             
             return None
@@ -147,10 +161,17 @@ class SocketServer:
                         location = params[1]
                         price_kwh = float(params[2])
                         
-                        # Registrar conexión
+                        # Si ya había una conexión para este CP, cerrarla (reconexión)
+                        old_conn = self.cp_connections.get(cp_id)
+                        if old_conn and old_conn is not conn:
+                            try:
+                                old_conn.close()
+                            except:
+                                pass
+                        
+                        # Registrar conexión y lock
                         self.cp_connections[cp_id] = conn
-                        if cp_id not in self.connection_locks:
-                            self.connection_locks[cp_id] = threading.Lock()
+                        self.connection_locks.setdefault(cp_id, threading.Lock())
                         
                         # Registrar en central
                         success = self.central.handle_cp_registration(cp_id, location, price_kwh)
