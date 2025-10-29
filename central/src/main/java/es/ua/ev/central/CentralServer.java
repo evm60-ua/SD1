@@ -1,44 +1,36 @@
 package es.ua.ev.central;
 
-import com.sun.net.httpserver.HttpServer;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpExchange;
-
-import java.io.*;
-import java.net.*;
-import java.util.concurrent.*;
+import es.ua.ev.central.kafka.KafkaConsumerManager;
+import es.ua.ev.central.model.CentralData;
+import es.ua.ev.central.ui.CentralHttpUi;
 
 public class CentralServer {
 
-    public static void main(String[] args) throws IOException {
-        int tcpPort = 5000;
-        int httpPort = 8080;
 
-        HttpServer httpServer = HttpServer.create(new InetSocketAddress(httpPort), 0);
-        httpServer.createContext("/", new HttpHandler() {
-            @Override
-            public void handle(HttpExchange exchange) throws IOException {
-                String response = "<h1>Central funcionando!</h1><p>Conexiones activas TCP: TODO</p>";
-                exchange.getResponseHeaders().add("Content-Type", "text/html; charset=UTF-8");
-                exchange.sendResponseHeaders(200, response.getBytes().length);
-                OutputStream os = exchange.getResponseBody();
-                os.write(response.getBytes());
-                os.close();
-            }
-        });
-        httpServer.setExecutor(Executors.newFixedThreadPool(4));
-        httpServer.start();
-        System.out.println("[CENTRAL] HTTP server corriendo en puerto " + httpPort);
+    public static void main(String[] args) {
+        // Cargar los datos centrales desde el JSON dentro del contenedor
+        CentralData centralData = new CentralData("/app/data/cps.json");
 
-        ServerSocket serverSocket = new ServerSocket(tcpPort);
-        System.out.println("[CENTRAL] TCP server corriendo en puerto " + tcpPort);
+        // Iniciar la interfaz web (puerto 8080)
+        CentralHttpUi ui = new CentralHttpUi(8080, centralData);
+        ui.start();
 
-        ExecutorService pool = Executors.newCachedThreadPool();
+        centralData.setUi(ui);
 
-        while (true) {
-            Socket client = serverSocket.accept();
-            System.out.println("[CENTRAL] Nueva conexión TCP: " + client.getInetAddress());
-            pool.submit(new SocketHandler(client));
-        }
+        // Lanzar el consumidor Kafka (lee los eventos y los pasa a CentralData)
+        KafkaConsumerManager consumer = new KafkaConsumerManager(
+                "kafka:9092",   // broker Kafka
+                "central-group",    // ID del grupo consumidor
+                "ev-events",        // topic Kafka
+                centralData,        // datos de la central
+                ui                  // interfaz para mostrar logs
+        );
+
+        // Hilo para procesar los mensajes Kafka
+        new Thread(consumer).start();
+
+        // Mensaje inicial
+        System.out.println("[CENTRAL] Servidor iniciado en http://localhost:8080/");
+        ui.addLog("[CENTRAL] Servidor iniciado correctamente.");
     }
 }

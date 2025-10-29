@@ -26,6 +26,8 @@ services:
       - "5000:5000"
     depends_on:
       - kafka
+    volumes:
+      - ./central/data:/app/data # monta la carpeta data para que los cambios se reflejen
     environment:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
 

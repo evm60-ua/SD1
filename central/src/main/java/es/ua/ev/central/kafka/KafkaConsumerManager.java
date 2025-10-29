@@ -1,39 +1,76 @@
 package es.ua.ev.central.kafka;
 
-import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.clients.consumer.ConsumerRecords;
+import es.ua.ev.central.model.CentralData;
+import es.ua.ev.central.ui.CentralHttpUi;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
 
 import java.time.Duration;
 import java.util.Collections;
 import java.util.Properties;
 
-public class KafkaConsumerManager {
+public class KafkaConsumerManager implements Runnable {
 
-    private KafkaConsumer<String, String> consumer;
+    private final KafkaConsumer<String, String> consumer;
+    private final CentralData centralData;
+    private final CentralHttpUi ui;
 
-    public KafkaConsumerManager(String bootstrapServers, String topic, String groupId) {
+    public KafkaConsumerManager(String bootstrapServers, String groupId, String topic,
+                                CentralData centralData, CentralHttpUi ui) {
+        this.centralData = centralData;
+        this.ui = ui;
+
         Properties props = new Properties();
-        props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-        props.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
-        props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,
-                "org.apache.kafka.common.serialization.StringDeserializer");
-        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
-                "org.apache.kafka.common.serialization.StringDeserializer");
+        props.put("bootstrap.servers", bootstrapServers);
+        props.put("group.id", groupId);
+        props.put("key.deserializer", "org.apache.kafka.common.serialization.StringDeserializer");
+        props.put("value.deserializer", "org.apache.kafka.common.serialization.StringDeserializer");
 
         consumer = new KafkaConsumer<>(props);
         consumer.subscribe(Collections.singletonList(topic));
     }
 
-    public void listen() {
-        new Thread(() -> {
+    @Override
+    public void run() {
+        try {
+            ui.addLog("[CENTRAL] Esperando mensajes Kafka...");
             while (true) {
-                ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(100));
+                ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(500));
                 for (ConsumerRecord<String, String> record : records) {
-                    System.out.println("[CENTRAL][KAFKA] Recibido: " + record.value());
+                    processMessage(record.value());
                 }
             }
-        }).start();
+        } finally {
+            consumer.close();
+        }
+    }
+
+    private void processMessage(String msg) {
+        try {
+            String[] parts = msg.split(",");
+            if (parts.length >= 5) {
+                String cpId = parts[0];
+                String status = parts[1];
+                double consumption = Double.parseDouble(parts[2]);
+                double cost = Double.parseDouble(parts[3]);
+                String driverId = parts[4];
+
+                centralData.processEvent(cpId, status, consumption, cost, driverId);
+
+                String log = "[CENTRAL] Evento procesado: CP=" + cpId +
+                        " | Estado=" + status +
+                        " | Consumo=" + consumption +
+                        " | Coste=" + cost +
+                        " | Conductor=" + driverId;
+
+                System.out.println(log);
+                ui.addLog(log);
+            }
+        } catch (Exception e) {
+            String err = "[CENTRAL] Error procesando evento: " + e.getMessage();
+            System.err.println(err);
+            ui.addLog(err);
+        }
     }
 }

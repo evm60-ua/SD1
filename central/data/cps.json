@@ -1,0 +1,47 @@
+[
+  {
+    "id": "CP-001",
+    "location": "Aparcamiento Norte - Plaza 1",
+    "price": 0.25,
+    "status": "activado",
+    "consumption": 0,
+    "cost": 0,
+    "driverId": "-"
+  },
+  {
+    "id": "CP-002",
+    "location": "Aparcamiento Norte - Plaza 2",
+    "price": 0.25,
+    "status": "parado",
+    "consumption": 0,
+    "cost": 0,
+    "driverId": "-"
+  },
+  {
+    "id": "CP-003",
+    "location": "Aparcamiento Sur - Plaza 3",
+    "price": 0.30,
+    "status": "suministrando",
+    "consumption": 4.2,
+    "cost": 1.05,
+    "driverId": "DR-002"
+  },
+  {
+    "id": "CP-004",
+    "location": "Zona Industrial - Estación 1",
+    "price": 0.28,
+    "status": "averiado",
+    "consumption": 0,
+    "cost": 0,
+    "driverId": "-"
+  },
+  {
+    "id": "CP-005",
+    "location": "Zona Industrial - Estación 2",
+    "price": 0.28,
+    "status": "desconectado",
+    "consumption": 0,
+    "cost": 0,
+    "driverId": "-"
+  }
+]
