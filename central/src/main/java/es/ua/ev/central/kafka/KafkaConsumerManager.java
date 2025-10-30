@@ -1,5 +1,7 @@
 package es.ua.ev.central.kafka;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import es.ua.ev.central.model.CentralData;
 import es.ua.ev.central.ui.CentralHttpUi;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -15,6 +17,7 @@ public class KafkaConsumerManager implements Runnable {
     private final KafkaConsumer<String, String> consumer;
     private final CentralData centralData;
     private final CentralHttpUi ui;
+    private final Gson gson = new Gson();
 
     public KafkaConsumerManager(String bootstrapServers, String groupId, String topic,
                                 CentralData centralData, CentralHttpUi ui) {
@@ -48,25 +51,24 @@ public class KafkaConsumerManager implements Runnable {
 
     private void processMessage(String msg) {
         try {
-            String[] parts = msg.split(",");
-            if (parts.length >= 5) {
-                String cpId = parts[0];
-                String status = parts[1];
-                double consumption = Double.parseDouble(parts[2]);
-                double cost = Double.parseDouble(parts[3]);
-                String driverId = parts[4];
+            JsonObject json = gson.fromJson(msg, JsonObject.class);
 
-                centralData.processEvent(cpId, status, consumption, cost, driverId);
+            String cpId = json.get("id").getAsString();
+            String status = json.get("status").getAsString();
+            double consumption = json.get("consumption").getAsDouble();
+            double cost = json.get("cost").getAsDouble();
+            String driverId = json.get("driverId").getAsString();
 
-                String log = "[CENTRAL] Evento procesado: CP=" + cpId +
-                        " | Estado=" + status +
-                        " | Consumo=" + consumption +
-                        " | Coste=" + cost +
-                        " | Conductor=" + driverId;
+            centralData.processEvent(cpId, status, consumption, cost, driverId);
 
-                System.out.println(log);
-                ui.addLog(log);
-            }
+            String log = "[CENTRAL] Evento procesado: CP=" + cpId +
+                    " | Estado=" + status +
+                    " | Consumo=" + consumption +
+                    " | Coste=" + cost +
+                    " | Conductor=" + driverId;
+
+            System.out.println(log);
+            ui.addLog(log);
         } catch (Exception e) {
             String err = "[CENTRAL] Error procesando evento: " + e.getMessage();
             System.err.println(err);

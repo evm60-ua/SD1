@@ -34,11 +34,15 @@ services:
   cp:
     build: ./cp
     container_name: cp
+    ports:
+      - "8081:8081"
     depends_on:
       - kafka
       - central
     environment:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+    volumes:
+      - ./central/data:/app/data
     command: ["java", "-jar", "cp.jar", "central", "5000", "CP-001"]
 
   driver:
