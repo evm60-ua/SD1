@@ -8,12 +8,12 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import java.util.Properties;
 
 public class KafkaCpProducer {
+
     private final KafkaProducer<String, String> producer;
-    private final String topic;
+    private final String topic = "ev-events";  // Fijo, mismo que usa CENTRAL
     private final Gson gson = new Gson();
 
-    public KafkaCpProducer(String bootstrapServers, String topic) {
-        this.topic = topic;
+    public KafkaCpProducer(String bootstrapServers) {
 
         Properties props = new Properties();
         props.put("bootstrap.servers", bootstrapServers);
@@ -23,35 +23,15 @@ public class KafkaCpProducer {
         this.producer = new KafkaProducer<>(props);
     }
 
-    public void sendEvent(CpData data, String action) {
+    public void sendEvent(CpData data) {
         try {
-            String message = gson.toJson(new EventMessage(data, action));
-            producer.send(new ProducerRecord<>(topic, data.getId(), message));
-            System.out.println("[CP → Kafka] Enviado evento: " + action + " | " + message);
+            String json = gson.toJson(data);
+            producer.send(new ProducerRecord<>(topic, data.getId(), json));
+
+            System.out.println("[CP → Kafka] Enviado: " + json);
+
         } catch (Exception e) {
-            System.err.println("[CP] Error enviando evento Kafka: " + e.getMessage());
-        }
-    }
-
-    private static class EventMessage {
-        String id;
-        String location;
-        double price;
-        String status;
-        double consumption;
-        double cost;
-        String driverId;
-        String action;
-
-        EventMessage(CpData data, String action) {
-            this.id = data.getId();
-            this.location = data.getLocation();
-            this.price = data.getPrice();
-            this.status = data.getStatus();
-            this.consumption = data.getConsumption();
-            this.cost = data.getCost();
-            this.driverId = data.getDriverId();
-            this.action = action;
+            System.err.println("[CP] Error enviando a Kafka: " + e.getMessage());
         }
     }
 }

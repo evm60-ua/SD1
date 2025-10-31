@@ -2,7 +2,9 @@ package es.ua.ev.driver;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
+import es.ua.ev.driver.kafka.DriverKafkaProducer;
 import es.ua.ev.driver.model.CpData;
+
 import static spark.Spark.*;
 
 import java.io.FileReader;
@@ -11,82 +13,203 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class DriverHttpUi {
-    private final int port;
-    private final String driverId;
-    private final Driver driver;
-    private final Gson gson = new Gson();
-    private final String cpsFile = "/app/data/cps.json";
 
-    public DriverHttpUi(int port, String driverId, Driver driver) {
-        this.port = port;
-        this.driverId = driverId;
-        this.driver = driver;
-        start();
+    private final String jsonFile = "/app/data/cps.json";
+    private final Gson gson = new Gson();
+    private Driver driver;
+    private final DriverKafkaProducer producer;
+    private List<CpData> cps = new ArrayList<>();
+
+    private CpData lastTicketCp = null;
+    private double lastTicketImporte = 0;
+    private long lastTicketTimestamp = 0;
+
+    public DriverHttpUi(String bootstrap, String initialDriverId) {
+        this.driver = new Driver(initialDriverId);
+        this.producer = new DriverKafkaProducer(bootstrap);
+        loadCps();
     }
 
-    public void start() {
+    private void loadCps() {
+        try (FileReader reader = new FileReader(jsonFile)) {
+            Type listType = new TypeToken<List<CpData>>() {}.getType();
+            cps = gson.fromJson(reader, listType);
+        } catch (Exception e) {
+            System.err.println("[DRIVER UI] Error cargando cps.json: " + e.getMessage());
+        }
+    }
+
+    public void start(int port) {
         port(port);
 
+        // Página principal
         get("/", (req, res) -> {
             StringBuilder html = new StringBuilder();
-            html.append("<html><head><title>EV Driver</title></head><body>");
-            html.append("<h1>Panel del Conductor ").append(driverId).append("</h1>");
-            html.append("<h2>CPs disponibles</h2>");
+            html.append("<html><head><title>EV Driver</title>");
 
-            List<CpData> cps = loadCps();
-            if (cps.isEmpty()) {
-                html.append("<p>No hay CPs disponibles.</p>");
-            } else {
-                html.append("<table border='1' cellpadding='5'><tr>")
-                    .append("<th>ID</th><th>Ubicación</th><th>Precio</th><th>Estado</th><th>Acción</th></tr>");
-                for (CpData cp : cps) {
-                    if (!"desconectado".equalsIgnoreCase(cp.getStatus())) {
-                        html.append("<tr>")
-                            .append("<td>").append(cp.getId()).append("</td>")
-                            .append("<td>").append(cp.getLocation()).append("</td>")
-                            .append("<td>").append(cp.getPrice()).append("</td>")
-                            .append("<td>").append(cp.getStatus()).append("</td>")
-                            .append("<td>")
-                            .append("<form action='/request' method='post'>")
-                            .append("<input type='hidden' name='cpId' value='").append(cp.getId()).append("'>")
-                            .append("Duración (s): <input type='number' name='duration' min='1' max='60' value='5'> ")
-                            .append("kWh: <input type='number' name='kwh' step='0.1' value='2'> ")
-                            .append("<input type='submit' value='Solicitar carga'>")
-                            .append("</form>")
-                            .append("</td></tr>");
-                    }
+            // 🔥 AUTO-REFRESH de tabla y ticket sin recargar la página completa
+            html.append("""
+                <script>
+                function refreshTable() {
+                    fetch('/data')
+                        .then(r => r.text())
+                        .then(html => { document.getElementById('tablaCP').innerHTML = html; });
                 }
-                html.append("</table>");
-            }
+
+                function refreshTicket() {
+                    fetch('/ticket')
+                        .then(r => r.text())
+                        .then(html => { document.getElementById('ticketContainer').innerHTML = html; });
+                }
+
+                setInterval(() => {
+                    refreshTable();
+                    refreshTicket();
+                }, 1000);
+                </script>
+            """);
+
+            html.append("</head><body>");
+
+            // Cambiar driver
+            html.append("<form method='get' action='/changeDriver'>")
+                .append("Driver actual: <input type='text' name='driverId' value='").append(driver.getId()).append("' required>")
+                .append("<input type='submit' value='Cambiar'>")
+                .append("</form>");
+
+            html.append("<h1>EV Driver</h1>");
+            html.append("<h3>Driver actual: ").append(driver.getId()).append("</h3>");
+
+            // Tabla dinámica
+            html.append("<div id='tablaCP'>")
+                .append(renderTable())
+                .append("</div>");
+
+            // Ticket dinámico
+            html.append("<div id='ticketContainer'></div>");
 
             html.append("</body></html>");
             return html.toString();
         });
 
-        post("/request", (req, res) -> {
-            String cpId = req.queryParams("cpId");
-            int duration = Integer.parseInt(req.queryParams("duration"));
-            double kwh = Double.parseDouble(req.queryParams("kwh"));
+        // ✅ Endpoint que devuelve la tabla
+        get("/data", (req, res) -> {
+            loadCps();
+            return renderTable();
+        });
 
-            DriverRequest request = new DriverRequest(driverId, cpId, duration, kwh);
-            driver.sendManualRequest(request);
+        // ✅ Endpoint que devuelve el ticket y lo oculta tras 5s
+        get("/ticket", (req, res) -> {
+
+            if (lastTicketCp == null) return "";
+
+            long elapsed = System.currentTimeMillis() - lastTicketTimestamp;
+            if (elapsed > 5000) {
+                lastTicketCp = null;
+                return "";
+            }
+
+            return """
+                <div id='ticketBox' style='border:1px solid black;padding:10px;width:300px;margin-top:15px;'>
+                    <h3>Ticket de carga</h3>
+                    <b>CP:</b> """ + lastTicketCp.getId() + "<br>" +
+                    "<b>Ubicación:</b> " + lastTicketCp.getLocation() + "<br>" +
+                    "<b>Importe:</b> " + String.format("%.2f", lastTicketImporte) + "<br>" +
+                """
+                </div>
+                <script>
+                    setTimeout(() => {
+                        let t = document.getElementById('ticketBox');
+                        if (t) t.style.display = 'none';
+                    }, 5000);
+                </script>
+                """;
+        });
+
+        // ✅ Solicitar carga
+        get("/charge", (req, res) -> {
+            loadCps();
+            String cpId = req.queryParams("id");
+
+            CpData cp = cps.stream()
+                    .filter(c -> c.getId().equals(cpId))
+                    .findFirst().orElse(null);
+
+            if (cp == null) {
+                res.status(404);
+                return "CP no encontrado";
+            }
+
+            if (!cp.getDriverId().equals("-") && !cp.getDriverId().equals(driver.getId())) {
+                res.status(400);
+                return "CP ocupado";
+            }
+
+            // Enviar evento de inicio
+            producer.requestCharge(cp, driver.getId());
+
+            // Hilo para finalizar carga y generar ticket
+            new Thread(() -> {
+                try { Thread.sleep(4000); } catch (Exception ignored) {}
+                producer.stopCharge(cp);
+
+                lastTicketCp = cp;
+                lastTicketImporte = cp.getPrice() * 4;
+                lastTicketTimestamp = System.currentTimeMillis();
+            }).start();
 
             res.redirect("/");
             return null;
         });
 
-        System.out.println("[DRIVER UI] Iniciado en http://localhost:" + port);
+        // ✅ Cambiar driver
+        get("/changeDriver", (req, res) -> {
+            String newDriverId = req.queryParams("driverId");
+            if (newDriverId != null && !newDriverId.isEmpty()) {
+                driver.setId(newDriverId);
+            }
+            res.redirect("/");
+            return null;
+        });
+
+        System.out.println("[DRIVER UI] Interfaz iniciada en puerto " + port);
     }
 
-    private List<CpData> loadCps() {
-        try (FileReader reader = new FileReader(cpsFile)) {
-            Type listType = new TypeToken<List<CpData>>() {}.getType();
-            List<CpData> cps = gson.fromJson(reader, listType);
-            return cps != null ? cps : new ArrayList<>();
-        } catch (Exception e) {
-            System.err.println("[DRIVER UI] No se pudo leer " + cpsFile + ": " + e.getMessage());
-            return new ArrayList<>();
+    // ✅ Renderizado de tabla
+    private String renderTable() {
+        StringBuilder html = new StringBuilder();
+
+        html.append("<h2>Puntos disponibles</h2>")
+            .append("<table border='1'><tr>")
+            .append("<th>ID</th><th>Ubicación</th><th>Precio</th><th>Importe</th><th>Acción</th></tr>");
+
+        for (CpData cp : cps) {
+
+            boolean disponible =
+                    cp.getStatus().equals("activado") &&
+                    (cp.getDriverId().equals("-") || cp.getDriverId().isEmpty());
+
+            if (!disponible && !cp.getDriverId().equals(driver.getId())) continue;
+
+            double importe = cp.getDriverId().equals(driver.getId()) ? cp.getPrice() * 4 : 0;
+
+            html.append("<tr>")
+                .append("<td>").append(cp.getId()).append("</td>")
+                .append("<td>").append(cp.getLocation()).append("</td>")
+                .append("<td>").append(cp.getPrice()).append("</td>")
+                .append("<td>").append(String.format("%.2f", importe)).append("</td>");
+
+            if (cp.getDriverId().equals(driver.getId())) {
+                html.append("<td>En carga...</td>");
+            } else {
+                html.append("<td><a href='/charge?id=").append(cp.getId())
+                        .append("'>Solicitar</a></td>");
+            }
+
+            html.append("</tr>");
         }
+
+        html.append("</table>");
+        return html.toString();
     }
 }
-

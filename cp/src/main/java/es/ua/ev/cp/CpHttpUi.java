@@ -32,7 +32,7 @@ public class CpHttpUi {
             File file = new File(jsonFile);
             if (!file.exists()) {
                 file.getParentFile().mkdirs();
-                saveCps(); // crea un archivo vacío
+                saveCps();
                 System.out.println("[CP UI] Archivo cps.json creado.");
             }
 
@@ -71,7 +71,6 @@ public class CpHttpUi {
             html.append("<html><head><title>Panel CP</title></head><body>");
             html.append("<h1>Panel de Control CP</h1>");
 
-            // Tabla CPs existentes
             html.append("<h2>CPs registrados</h2>");
             html.append("<table border='1' cellpadding='5'><tr>")
                 .append("<th>ID</th><th>Ubicación</th><th>Precio</th><th>Estado</th><th>Acciones</th></tr>");
@@ -89,7 +88,6 @@ public class CpHttpUi {
             }
             html.append("</table>");
 
-            // Formulario para registrar nuevo CP
             html.append("<h2>Registrar nuevo CP</h2>")
                 .append("<form action='/register' method='post'>")
                 .append("ID: <input type='text' name='id' required><br>")
@@ -107,20 +105,13 @@ public class CpHttpUi {
             try {
                 String id = req.queryParams("id");
                 String location = req.queryParams("location");
-                String priceStr = req.queryParams("price");
-
-                if (id == null || location == null || priceStr == null) {
-                    System.err.println("[CP UI] Error: parámetros faltantes en registro.");
-                    res.status(400);
-                    return "Error: parámetros faltantes.";
-                }
-
-                double price = Double.parseDouble(priceStr);
+                double price = Double.parseDouble(req.queryParams("price"));
 
                 CpData newCp = new CpData(id, location, price);
                 cps.add(newCp);
                 saveCps();
-                producer.sendEvent(newCp, "REGISTER");
+
+                producer.sendEvent(newCp); // status incluido dentro del CpData
 
                 System.out.println("[CP UI] Nuevo CP registrado: " + id);
                 res.redirect("/");
@@ -139,7 +130,7 @@ public class CpHttpUi {
             if (cp != null) {
                 cp.setStatus("activado");
                 saveCps();
-                producer.sendEvent(cp, "ACTIVATE");
+                producer.sendEvent(cp);
             }
             res.redirect("/");
             return null;
@@ -152,21 +143,30 @@ public class CpHttpUi {
             if (cp != null) {
                 cp.setStatus("parado");
                 saveCps();
-                producer.sendEvent(cp, "STOP");
+                producer.sendEvent(cp);
             }
             res.redirect("/");
             return null;
         });
 
-        // Eliminar CP
+        // Eliminar CP (CORREGIDO)
         get("/delete", (req, res) -> {
             String id = req.queryParams("id");
             CpData cp = findCp(id);
+
             if (cp != null) {
+
+                // ✅ ENVIAMOS status="DELETE" a la central
+                cp.setStatus("DELETE");
+                producer.sendEvent(cp);
+
+                // ✅ Eliminamos en el CP local
                 cps.remove(cp);
                 saveCps();
-                producer.sendEvent(cp, "DELETE");
+
+                System.out.println("[CP UI] CP eliminado: " + id);
             }
+
             res.redirect("/");
             return null;
         });

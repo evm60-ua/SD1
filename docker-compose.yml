@@ -55,7 +55,9 @@ services:
       - central
     environment:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-    command: ["java", "-jar", "driver.jar", "central", "5000", "DR-001"]
+    command: ["java", "-jar", "driver.jar", "kafka:9092", "DR-001", "8082"]
+    volumes:
+      - ./central/data:/app/data
 
 volumes:
   kafka_data:
